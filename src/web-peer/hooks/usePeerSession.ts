@@ -7,10 +7,7 @@ import {
   type PeerProfile,
 } from "@ds01/shared";
 import { DEFAULT_ICE_SERVERS } from "../../shared/transport/iceRoute.ts";
-import {
-  privateCallRecord,
-  groupCallRecord,
-} from "../storage/callHistory.ts";
+import { privateCallRecord, groupCallRecord } from "../storage/callHistory.ts";
 import { WebStore } from "../storage/store.ts";
 import { authRequest, sessionKey, type LoginSession } from "../account/auth.ts";
 import {
@@ -70,7 +67,9 @@ export function usePeerSession() {
     turn: 0,
     policy: "all",
   });
-  const [directReasons, setDirectReasons] = useState<Record<string, string>>({}),
+  const [directReasons, setDirectReasons] = useState<Record<string, string>>(
+      {},
+    ),
     [checkingDirect, setCheckingDirect] = useState(false);
   const [transfers, setTransfers] = useState<
     NonNullable<PeerEvent["transfer"]>[]
@@ -123,13 +122,14 @@ export function usePeerSession() {
     });
   useEffect(() => {
     let disposed = false;
-    const saved = sessionStorage.getItem(sessionKey);
+    const saved = sessionStorage.getItem(sessionKey); //Đọc token
     if (!saved && sessionStorage.getItem("ds01-dht-active"))
       void connect(undefined, true).catch((error) => setError(String(error)));
     if (saved)
       void (async () => {
         try {
           const token: unknown = JSON.parse(saved).token;
+          // gọi để server xác nhận phiên còn hợp lệ
           const response = await authRequest(signalUrl, "auth:session", {
             token,
           });
@@ -344,11 +344,12 @@ export function usePeerSession() {
             }));
             setDirectReasons((current) => ({
               ...current,
-              [event.peerId!]: event.mode === "RELAY"
-                ? "Tin nhắn đang đi qua relay. Kênh trực tiếp chưa sẵn sàng hoặc đang phục hồi."
-                : event.mode === "TURN"
-                  ? "Đã thiết lập WebRTC qua TURN."
-                  : "Đã thiết lập đường DIRECT.",
+              [event.peerId!]:
+                event.mode === "RELAY"
+                  ? "Tin nhắn đang đi qua relay. Kênh trực tiếp chưa sẵn sàng hoặc đang phục hồi."
+                  : event.mode === "TURN"
+                    ? "Đã thiết lập WebRTC qua TURN."
+                    : "Đã thiết lập đường DIRECT.",
             }));
           }
           if (event.kind === "message") {

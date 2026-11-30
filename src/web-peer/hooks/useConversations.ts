@@ -76,12 +76,12 @@ export function useConversations({
     const active = store.current;
     try {
       const [rows, savedContacts, blockedPeers] = await Promise.all([
-        active.list(),
+        active.list(), //lấy các tin đã lưu từ WebStore, danh sách lấy được gọi là rows
         active.listDirectContacts(),
         active.listDirectBlocked(),
       ]);
       if (active !== store.current) return;
-      setMessages(rows);
+      setMessages(rows); //đưa danh sách vào React
       setUnreadConversations(active.listUnreadConversations());
       setCalls(active.listCalls());
       setContacts(savedContacts);
@@ -90,14 +90,17 @@ export function useConversations({
       setError(String(error));
     }
   }, [store, setError]);
-  const markConversationRead = useCallback((key: string) => {
-    try {
-      if (store.current.markConversationRead(key))
-        setUnreadConversations(store.current.listUnreadConversations());
-    } catch (error) {
-      setError(String(error));
-    }
-  }, [store, setError]);
+  const markConversationRead = useCallback(
+    (key: string) => {
+      try {
+        if (store.current.markConversationRead(key))
+          setUnreadConversations(store.current.listUnreadConversations());
+      } catch (error) {
+        setError(String(error));
+      }
+    },
+    [store, setError],
+  );
   const resetSending = () => {
     pendingSends.current = 0;
     setSending(false);
@@ -165,8 +168,7 @@ export function useConversations({
   const openPeer = async (id: string) => {
     peerIdSchema.parse(id);
     if (id === peerId) throw new Error("Chọn một peer khác");
-    if (client.current && connected)
-      await client.current.lookupPeer(id);
+    if (client.current && connected) await client.current.lookupPeer(id);
     await store.current.saveDirectContact({
       peerId: id,
       name:
@@ -249,6 +251,8 @@ export function useConversations({
       setError(String(error));
     }
   };
+
+  //visible chọn tin thuộc hội thoại đang mở
   const visible = messages.filter((row) =>
     groupTarget
       ? row.message.groupId === groupTarget

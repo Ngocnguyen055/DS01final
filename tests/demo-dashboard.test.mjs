@@ -102,6 +102,8 @@ describe("local demo observation dashboard", () => {
     ["--public", "--public-check"],
     ["--local", "--public"],
     ["--local", "--check"],
+    ["--local", "--devtunnel"],
+    ["--public", "--devtunnel"],
   ])(
     "rejects conflicting deployment modes before starting services: %s + %s",
     async (first, second) => {

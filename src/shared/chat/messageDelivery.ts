@@ -274,13 +274,11 @@ export class MessageDelivery {
         void ack.catch(() => {});
         const accepted = await this.wait(
           Promise.race([
-            this.config
-              .transport(packet, mode)
-              .then((result) => ({
-                transport: true,
-                queued: result?.queued === true,
-                expiresAt: result?.queued ? result.expiresAt : undefined,
-              })),
+            this.config.transport(packet, mode).then((result) => ({
+              transport: true,
+              queued: result?.queued === true,
+              expiresAt: result?.queued ? result.expiresAt : undefined,
+            })),
             ack.then(() => ({
               transport: false,
               queued: false,
@@ -394,17 +392,18 @@ export class MessageDelivery {
     onlyRecipients?: string[],
   ): Promise<Record<string, string>> {
     await this.recover();
-    const group = this.config.getGroup(groupId);
+    const group = this.config.getGroup(groupId); //1
     if (!group || !group.members.includes(this.config.peerId))
       throw new Error("not a group member");
     const current = group.projectId
       ? await this.config.syncProjectGroup(group.projectId)
-      : await this.config.authorizeGroup(groupId, this.config.peerId);
+      : await this.config.authorizeGroup(groupId, this.config.peerId); //2
     if (current.archived) throw new Error("project archived");
-    const messageId = randomUUID();
+    const messageId = randomUUID(); //3
     const sequence = (this.sequence.get(groupId) || 0) + 1;
     this.sequence.set(groupId, sequence);
     const recipients = current.members.filter(
+      //4
       (peerId) =>
         peerId !== this.config.peerId &&
         (!onlyRecipients || onlyRecipients.includes(peerId)),
@@ -413,6 +412,7 @@ export class MessageDelivery {
       throw new Error("add another member before sending");
 
     const message = this.createMessage(
+      //5
       recipients[0],
       body,
       groupId,
@@ -459,6 +459,7 @@ export class MessageDelivery {
     try {
       if (this.closed) return;
       if (
+        //1
         message.receiverId !== this.config.peerId ||
         message.mode !== mode ||
         (expectedSender && message.senderId !== expectedSender)
@@ -470,10 +471,10 @@ export class MessageDelivery {
       )
         throw new Error("sender blocked");
       if (message.groupId)
-        await this.config.authorizeGroup(message.groupId, message.senderId);
+        await this.config.authorizeGroup(message.groupId, message.senderId); //2
       if (message.type === "ack") {
         const pending = this.pending.get(
-          `${message.ackFor}:${message.senderId}`,
+          `${message.ackFor}:${message.senderId}`, //Tìm lượt đang chờ bằng khóa
         );
         if (
           pending &&
@@ -485,8 +486,9 @@ export class MessageDelivery {
             Math.max(this.clock, message.logicalTime ?? message.timestamp) + 1;
           clearTimeout(pending.timer);
           this.pending.delete(`${message.ackFor}:${message.senderId}`);
-          pending.resolve();
+          pending.resolve(); //3 báo ack hợp lệ
         } else {
+          // xử lý ack về muộn cho tin đang queued hoặc failed
           await this.updateQueued(
             `${message.ackFor}:${message.senderId}`,
             async () => {
@@ -548,7 +550,7 @@ export class MessageDelivery {
           }
       const duplicate =
         message.type === "file-chunk" ||
-        (await this.config.store.has(message.messageId, message.senderId));
+        (await this.config.store.has(message.messageId, message.senderId)); //4
       if (duplicate && message.type !== "file-chunk") {
         const previous = (await this.config.store.list()).find(
           (row) =>
@@ -561,7 +563,8 @@ export class MessageDelivery {
       this.clock =
         Math.max(this.clock, message.logicalTime ?? message.timestamp) + 1;
       if (!duplicate) {
-        await this.config.store.put({ message, status: "received" });
+        await this.config.store.put({ message, status: "received" }); //5 đã nhận & lưu tin
+        //6 báo gd cập nhật
         this.config.emit({
           kind: "message",
           message: { message, status: "received" },

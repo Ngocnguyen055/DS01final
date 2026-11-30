@@ -111,6 +111,16 @@ npm.cmd run demo:public
 
 Lệnh khởi động signaling, relay chính và relay dự phòng thành các tiến trình riêng, mở bốn URL HTTPS tạm và in thêm **Dashboard (this computer only)**. Mở dashboard bằng trình duyệt trên máy server để xem URL, PID và log cả hai relay; lọc theo Message ID, không cần lệnh xem process hay cổng. Web bật E2EE và chọn relay theo RTT/tải. Hai relay trao đổi snapshot qua HTTP có xác thực; mỗi relay có file state riêng trong `../DS01-runtime/`. Ctrl+C dừng phiên và các URL tạm.
 
+Nếu Cloudflare Quick Tunnel trả `429`, có thể chạy demo qua Microsoft Dev Tunnels. Cài CLI và đăng nhập một lần trên máy chạy demo, sau đó chạy lệnh sau trong thư mục dự án. [Hướng dẫn cài đặt Microsoft Dev Tunnels](https://learn.microsoft.com/en-us/azure/developer/dev-tunnels/get-started)
+
+```powershell
+winget install Microsoft.devtunnel
+devtunnel user login -g
+npm.cmd run demo:devtunnel
+```
+
+Mở terminal mới sau khi cài nếu PowerShell chưa nhận lệnh `devtunnel`. Bỏ `-g` để đăng nhập bằng tài khoản Microsoft. Nếu dùng `devtunnel.exe` tải trực tiếp, đặt `DEVTUNNEL_PATH` thành đường dẫn tới file đó. Dừng phiên demo cũ bằng Ctrl+C trước khi đổi chế độ. Các thiết bị mở URL **Web** mà lệnh in ra, rồi chọn **Continue** nếu Microsoft hiện trang xác nhận. URL cấp quyền truy cập cho người có link trong phiên demo. Dữ liệu tài khoản và nhóm vẫn dùng kho dữ liệu hiện tại.
+
 Khi một relay hoặc tunnel của relay bị dừng sau khởi tạo, script giữ web, signaling và relay còn lại chạy để peer có thể chuyển đường truyền. Lần gửi chờ DIRECT tối đa 10 giây rồi dùng RELAY; ICE được tiếp tục thử nền trong tổng thời gian tối đa 30 giây và có thể chuyển các tin tiếp theo về DIRECT khi kết nối mở. Lỗi chắc chắn hoặc đóng DataChannel chuyển RELAY sớm hơn. Kênh đã mở được giữ lại khi truy vấn signaling chỉ bị timeout; phản hồi từ chối quyền vẫn được xử lý riêng. Khi DataChannel mở, peer đợi thống kê ICE sẵn sàng rồi xác định DIRECT hoặc TURN từ cặp candidate thực sự được chọn. Nếu kênh từng hoạt động bị gián đoạn, peer dùng relay trong lúc chờ 1,5 giây, thử ICE restart một lần và giới hạn phục hồi 15 giây. Nút ngắt kênh trực tiếp vẫn đóng thật và không tự phục hồi trong lần thử đó.
 
 Đối chiếu 12 bước bắt buộc của mục 5.10:

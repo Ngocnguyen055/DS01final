@@ -41,6 +41,7 @@
     "demo:local": "node scripts/demo-public.mjs --local",
     "demo:public": "node scripts/demo-public.mjs --public",
     "demo:public:check": "node scripts/demo-public.mjs --public-check",
+    "demo:devtunnel": "node scripts/demo-public.mjs --devtunnel",
     "setup:env": "node scripts/init-env.mjs"
   },
   "devDependencies": {

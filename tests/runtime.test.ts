@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve, join, dirname, basename } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -111,6 +111,40 @@ describe("documented Node service launch commands", () => {
     expect(await benchmark.done).toBe(0);
     expect(benchmark.errors()).toBe("");
     expect(JSON.parse(benchmark.output())).toMatchObject({ count: 100 });
+  }, 15000);
+
+  it("keeps the relay running when its temporary bundle cannot be removed", async () => {
+    const port = await freePort();
+    const directory = join(tmpdir(), `launcher-test-${randomUUID()}`);
+    directories.push(directory);
+    await mkdir(directory);
+    const preload = join(directory, "locked-bundle.mjs");
+    await writeFile(
+      preload,
+      `import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { basename } from "node:path";
+const remove = fs.rm;
+fs.rm = async (path, options) => {
+  if (basename(path).startsWith("runtime-relay-"))
+    throw Object.assign(new Error("entry.mjs is locked"), { code: "EBUSY" });
+  return remove(path, options);
+};
+syncBuiltinESMExports();`,
+    );
+    const relay = launch("relay", {
+      DS01_RUNTIME_DIR: directory,
+      RELAY_PORT: String(port),
+      RELAY_STATE_PATH: join(directory, "relay.json"),
+      NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+    });
+    await vi.waitFor(
+      () => expect(relay.errors()).toContain("Temporary bundle cleanup skipped"),
+      { timeout: 8000 },
+    );
+    expect(await health(`http://127.0.0.1:${port}`, relay)).toMatchObject({
+      service: "relay",
+    });
   }, 15000);
 
   it("starts development watch mode and fails a benchmark with an unreachable endpoint within a bounded time", async () => {

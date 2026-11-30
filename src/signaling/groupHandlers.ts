@@ -42,7 +42,7 @@ export function registerGroupHandlers(
     "group:authorize",
     async (input: unknown, reply: SignalingReply) => {
       if (typeof reply !== "function") return;
-      const actor = registeredPeer(socket, context);
+      const actor = registeredPeer(socket, context); //1 ai hỏi quyền
       if (!actor) return reply({ ok: false, error: "registration required" });
       const value = input as {
         groupId?: unknown;
@@ -56,9 +56,11 @@ export function registerGroupHandlers(
       )
         return reply({ ok: false, error: "invalid group authorization" });
       try {
-        const group = await context.currentGroup(value.groupId);
+        const group = await context.currentGroup(value.groupId); //2 lấy ds nhóm
         if (registeredPeer(socket, context) !== actor)
           return reply({ ok: false, error: "registration no longer active" });
+
+        //3
         if (
           !group ||
           group.archived ||
@@ -128,7 +130,7 @@ export function registerGroupHandlers(
   });
   socket.on("group:change", (input: unknown, reply: SignalingReply) => {
     if (typeof reply !== "function") return;
-    const actor = registeredPeer(socket, context);
+    const actor = registeredPeer(socket, context); //1 lấy người thao tác
     const { groupId, memberId, action, version } = (input || {}) as Record<
       string,
       unknown
@@ -139,6 +141,8 @@ export function registerGroupHandlers(
         ok: false,
         error: "manage project members through REST API",
       });
+
+    //2
     if (
       !actor ||
       !group ||
@@ -151,6 +155,8 @@ export function registerGroupHandlers(
         ok: false,
         error: "invalid group change or stale version",
       });
+
+    //3
     if (action === "add" && actor !== group.ownerId)
       return reply?.({ ok: false, error: "only owner can add member" });
     if (action === "remove" && actor !== group.ownerId && actor !== memberId)

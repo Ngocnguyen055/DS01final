@@ -45,7 +45,10 @@ import type { MediaFrame, MediaLink } from "./media/mediaProtocol.ts";
 import { GroupMediaSession } from "./media/groupMedia.ts";
 import { RelayMedia } from "./media/relayMedia.ts";
 import { SignalingTransportError } from "./transport/signalingErrors.ts";
-import type { GroupCallContext, GroupCallRoom } from "./media/groupCallProtocol.ts";
+import type {
+  GroupCallContext,
+  GroupCallRoom,
+} from "./media/groupCallProtocol.ts";
 export type {
   ChatStore,
   DirectChatContact,
@@ -269,7 +272,11 @@ export class PeerClient {
             // A lost lookup ACK does not invalidate an established data path.
             // Explicit authorization errors must still prevent its selection.
             const ready = this.directTransport.availableMode(receiverId);
-            if (!this.forceRelay && error instanceof SignalingTransportError && ready)
+            if (
+              !this.forceRelay &&
+              error instanceof SignalingTransportError &&
+              ready
+            )
               return ready;
             return "RELAY";
           }
@@ -311,11 +318,12 @@ export class PeerClient {
   private connection() {
     const relays = this.relayPool.connectedSockets().length;
     if (this.config.discovery === "dht" && !this.closed && this.started)
-      this.signalState = relays > 0
-        ? "online"
-        : this.signalState === "connecting"
-          ? "connecting"
-          : "reconnecting";
+      this.signalState =
+        relays > 0
+          ? "online"
+          : this.signalState === "connecting"
+            ? "connecting"
+            : "reconnecting";
     for (const check of this.signalWaiters) check();
     this.emit({
       kind: "connection",
@@ -338,10 +346,12 @@ export class PeerClient {
       };
       const check = () => {
         if (this.closed) finish(new Error("peer disconnected"));
-        else if (this.signal?.connected && this.signalState === "online") finish();
+        else if (this.signal?.connected && this.signalState === "online")
+          finish();
       };
       const timer = setTimeout(
-        () => finish(new SignalingTransportError("signaling readiness timeout")),
+        () =>
+          finish(new SignalingTransportError("signaling readiness timeout")),
         this.config.connectionWaitTimeoutMs ?? 8000,
       );
       this.signalWaiters.add(check);
@@ -466,14 +476,17 @@ export class PeerClient {
             this.signalState = "reconnecting";
             this.connection();
             clearTimeout(this.registrationRetryTimer);
-            this.registrationRetryTimer = setTimeout(() => {
-              if (
-                !this.closed &&
-                generation === this.signalGeneration &&
-                this.signal?.connected
-              )
-                register();
-            }, Math.min(250 * 2 ** Math.min(registrationRetries++, 4), 4000));
+            this.registrationRetryTimer = setTimeout(
+              () => {
+                if (
+                  !this.closed &&
+                  generation === this.signalGeneration &&
+                  this.signal?.connected
+                )
+                  register();
+              },
+              Math.min(250 * 2 ** Math.min(registrationRetries++, 4), 4000),
+            );
           } else {
             fail(error instanceof Error ? error : new Error(String(error)));
             this.close();
@@ -708,6 +721,8 @@ export class PeerClient {
     if (!this.signal) throw new Error("not connected");
     const group = this.groups.get(groupId);
     if (!group) throw new Error("group unknown");
+
+    //1
     const result = await this.call(this.signal, "group:change", {
       groupId,
       memberId,
@@ -861,13 +876,12 @@ export class PeerClient {
               );
         if (accepted)
           await Promise.allSettled(
-            this.relayPool.connectedSockets()
-              .map((socket) =>
-                this.call(socket, "relay:consumed", {
-                  messageId: message.messageId,
-                  senderId: message.senderId,
-                }),
-              ),
+            this.relayPool.connectedSockets().map((socket) =>
+              this.call(socket, "relay:consumed", {
+                messageId: message.messageId,
+                senderId: message.senderId,
+              }),
+            ),
           );
       }
     } catch (error) {
@@ -890,27 +904,24 @@ export class PeerClient {
       refreshing = true;
       try {
         await Promise.allSettled(
-          this.relayPool.connectedSockets()
-            .map(async (socket) => {
-              try {
-                const response = await this.call(socket, "media:open", input);
-                if (stopped) {
-                  if (response.ok)
-                    void this.call(socket, "media:close", input).catch(
-                      () => {},
-                    );
-                  return;
-                }
-                if (response.ok) opened.add(socket);
-                else {
-                  opened.delete(socket);
-                  failure = response.error || "relay rejected the call";
-                }
-              } catch (error) {
-                opened.delete(socket);
-                failure = String(error);
+          this.relayPool.connectedSockets().map(async (socket) => {
+            try {
+              const response = await this.call(socket, "media:open", input);
+              if (stopped) {
+                if (response.ok)
+                  void this.call(socket, "media:close", input).catch(() => {});
+                return;
               }
-            }),
+              if (response.ok) opened.add(socket);
+              else {
+                opened.delete(socket);
+                failure = response.error || "relay rejected the call";
+              }
+            } catch (error) {
+              opened.delete(socket);
+              failure = String(error);
+            }
+          }),
         );
       } finally {
         refreshing = false;
@@ -1073,9 +1084,9 @@ export class PeerClient {
     await this.relayPool.request("superpeer:offer", { url });
     clearInterval(this.candidateTimer);
     this.candidateTimer = setInterval(() => {
-      void this.relayPool.request("superpeer:offer", { url }).catch((error) =>
-        this.log(String(error)),
-      );
+      void this.relayPool
+        .request("superpeer:offer", { url })
+        .catch((error) => this.log(String(error)));
     }, 10000);
   }
   private async receiveMedia(from: string, data: unknown) {

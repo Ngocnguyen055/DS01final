@@ -29,7 +29,11 @@ import {
   rowId,
   type AccountSnapshot,
 } from "./accountSnapshot.ts";
-import { accessSecurityKey, getStoredFile, putStoredFile } from "./browserDatabase.ts";
+import {
+  accessSecurityKey,
+  getStoredFile,
+  putStoredFile,
+} from "./browserDatabase.ts";
 
 export class WebStore implements DirectChatStore, IdentityStore {
   private contactWrites = Promise.resolve();
@@ -145,7 +149,7 @@ export class WebStore implements DirectChatStore, IdentityStore {
     this.notify();
   }
   async put(row: StoredMessage) {
-    const rows = this.read();
+    const rows = this.read(); //1 Lấy danh sách tin đã lưu trong trình duyệt
     const index = rows.findIndex(
       (r) =>
         r.message.messageId === row.message.messageId &&
@@ -155,8 +159,8 @@ export class WebStore implements DirectChatStore, IdentityStore {
     if (index >= 0 && !sameMessageEvent(rows[index].message, row.message))
       throw new Error("conflicting message ID");
     if (index >= 0) rows[index] = row;
-    else rows.push(row);
-    this.write(rows);
+    else rows.push(row); //2 Thêm mới hoặc cập nhật tin
+    this.write(rows); //3 Ghi xuống localStorage
     if (row.status === "received") {
       const key = `${this.key}-seen`;
       const seen = this.seen();
@@ -381,14 +385,17 @@ export class WebStore implements DirectChatStore, IdentityStore {
     for (const record of records) this.putCall(record);
   }
   async getIdentity() {
-    return (await accessSecurityKey(this.scope, "identity")) as DeviceIdentity | undefined;
+    return (await accessSecurityKey(this.scope, "identity")) as
+      | DeviceIdentity
+      | undefined;
   }
   async putIdentity(value: DeviceIdentity) {
     await accessSecurityKey(this.scope, "identity", value);
   }
   async getAccountKeys() {
     return (await accessSecurityKey(this.scope, "account-keys")) as
-      { vaultId: string; key: CryptoKey } | undefined;
+      | { vaultId: string; key: CryptoKey }
+      | undefined;
   }
   async putAccountKeys(vaultId: string, key: CryptoKey) {
     await accessSecurityKey(this.scope, "account-keys", { vaultId, key });
@@ -398,7 +405,11 @@ export class WebStore implements DirectChatStore, IdentityStore {
     return value ? publicIdentitySchema.parse(value) : undefined;
   }
   async putPin(peerId: string, value: PublicIdentity) {
-    await accessSecurityKey(this.scope, `pin:${peerId}`, publicIdentitySchema.parse(value));
+    await accessSecurityKey(
+      this.scope,
+      `pin:${peerId}`,
+      publicIdentitySchema.parse(value),
+    );
   }
   async putFile(file: ChatAttachment, data: Uint8Array) {
     await putStoredFile(this.scope, file, data);

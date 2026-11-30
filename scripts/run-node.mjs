@@ -111,7 +111,17 @@ async function removeBundle() {
     !basename(checked).startsWith(`runtime-${kind}-`)
   )
     throw Error("Unexpected runtime cleanup path");
-  await rm(checked, { recursive: true, force: true });
+  // A locked temporary bundle should not stop a service that is listening.
+  try {
+    await rm(checked, {
+      recursive: true,
+      force: true,
+      maxRetries: 3,
+      retryDelay: 100,
+    });
+  } catch (error) {
+    console.warn(`Temporary bundle cleanup skipped: ${error.message}`);
+  }
 }
 async function stop() {
   stopping = true;

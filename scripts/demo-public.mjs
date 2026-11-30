@@ -55,11 +55,13 @@ async function sourceFingerprint() {
   return hash.digest("hex");
 }
 const args = process.argv.slice(2);
-const modes = ["--local", "--check", "--public", "--public-check"];
-const checkOnly = args.includes("--check") || args.includes("--public-check"),
-  publicMode = args.includes("--public") || args.includes("--public-check");
+const modes = ["--local", "--check", "--public", "--public-check", "--devtunnel"];
+const checkOnly = args.includes("--check") || args.includes("--public-check");
+const devTunnelMode = args.includes("--devtunnel");
+const quickTunnelMode = args.includes("--public") || args.includes("--public-check");
+const publicMode = quickTunnelMode || devTunnelMode;
 const help =
-  "Usage: node scripts/demo-public.mjs --local | --check | --public | --public-check [--cloudflared PATH]\n--local runs the local demo and dashboard; --check tests localhost and exits; --public-check tests temporary public endpoints and exits; --public keeps the Internet demo open until Ctrl+C.";
+  "Usage: node scripts/demo-public.mjs --local | --check | --public | --public-check | --devtunnel [--cloudflared PATH]\n--local runs the local demo and dashboard; --check tests localhost and exits; --public-check tests temporary public endpoints and exits; --public and --devtunnel keep the Internet demo open until Ctrl+C.";
 if (!args.length || args.includes("--help")) {
   console.log(help);
   process.exit(0);
@@ -82,6 +84,15 @@ const cloudflared =
   (process.platform === "win32" && existsSync(portable)
     ? portable
     : "cloudflared");
+const mode = devTunnelMode
+  ? "devtunnel"
+  : publicMode
+    ? checkOnly
+      ? "public-check"
+      : "temporary-public"
+    : checkOnly
+      ? "local-check"
+      : "local";
 async function main() {
   await prepareRuntime();
   let configured = {};
@@ -91,6 +102,7 @@ async function main() {
     if (error.code !== "ENOENT") throw error;
   }
   const option = (name) => process.env[name] || configured[name];
+  const devtunnel = option("DEVTUNNEL_PATH") || "devtunnel";
   const fingerprint = await sourceFingerprint();
   const rtcConfiguration = {
     iceServers:
@@ -148,9 +160,9 @@ async function main() {
         process.exitCode = 1;
         return;
       }
-      if ((active.mode === "temporary-public") !== publicMode) {
+      if (active.mode !== mode) {
         console.error(
-          "Stop the existing demo with Ctrl+C in its terminal before changing local/public mode.",
+          "Stop the existing demo with Ctrl+C in its terminal before changing demo mode.",
         );
         process.exitCode = 1;
       } else
@@ -160,7 +172,7 @@ async function main() {
       return;
     }
   }
-  if (publicMode) {
+  if (quickTunnelMode) {
     const version = spawnSync(cloudflared, ["--version"], {
       encoding: "utf8",
       windowsHide: true,
@@ -174,18 +186,26 @@ async function main() {
       return;
     }
   }
+  if (devTunnelMode) {
+    const version = spawnSync(devtunnel, ["--version"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 5000,
+    });
+    if (version.error || version.status !== 0) {
+      console.error(
+        "Không chạy được Microsoft Dev Tunnels CLI. Cài bằng winget install Microsoft.devtunnel, hoặc đặt DEVTUNNEL_PATH trỏ tới devtunnel.exe.",
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
   const directory = await mkdtemp(join(runtimeRoot, "ds01-public-demo-"));
   console.log(`Demo data: ${directory}`);
   const webRoot = join(directory, "web");
   const children = [];
   const report = {
-    mode: publicMode
-      ? checkOnly
-        ? "public-check"
-        : "temporary-public"
-      : checkOnly
-        ? "local-check"
-        : "local",
+    mode,
     startedAt: new Date().toISOString(),
     directory,
     processId: process.pid,
@@ -202,6 +222,7 @@ async function main() {
     initialized = false,
     failure;
   let endSession;
+  let retriedQuickTunnel = false;
   const sessionEnded = new Promise((resolve) => {
     endSession = resolve;
   });
@@ -217,7 +238,9 @@ async function main() {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const stream = createWriteStream(join(directory, `${name}.log`));
+    const stream = createWriteStream(join(directory, `${name}.log`), {
+      flags: name.startsWith("tunnel-") ? "a" : "w",
+    });
     const item = { name, child, stream, output: "", code: null, error: null };
     children.push(item);
     stream.on("error", (error) => {
@@ -240,7 +263,20 @@ async function main() {
       child.once("close", (code) => {
         item.code = code;
         if (persistent && !stopping && !item.expectedStop) {
-          item.error = new Error(`${name} stopped unexpectedly (${code})`);
+          const provisioning = name.startsWith("tunnel-")
+            ? item.output.match(
+                /(?:quick tunnel provisioning failed with status (\d{3})\b|failed to request quick tunnel:)[^\r\n]*/i,
+              )
+            : null;
+          const status = provisioning?.[1];
+          item.provisioningStatus = status;
+          item.error = new Error(
+            status
+              ? `${name}: Cloudflare không cấp URL Quick Tunnel (HTTP ${status}).`
+              : provisioning
+                ? `${name}: ${provisioning[0]}`
+                : `${name} stopped unexpectedly (${code})`,
+          );
           if (initialized) {
             if (
               ["relay", "backup", "tunnel-relay", "tunnel-backup"].includes(
@@ -297,7 +333,7 @@ async function main() {
     );
   }
   async function tunnel(name, origin, config) {
-    const item = launch(`tunnel-${name}`, cloudflared, [
+    const commandArgs = [
       "tunnel",
       "--config",
       config,
@@ -308,13 +344,67 @@ async function main() {
       "127.0.0.1:0",
       "--url",
       origin,
+    ];
+    for (;;) {
+      const item = launch(`tunnel-${name}`, cloudflared, commandArgs);
+      try {
+        return await until(
+          () =>
+            item.output.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/)?.[0],
+          `${name} tunnel`,
+          90000,
+        );
+      } catch (error) {
+        if (error !== item.error || item.provisioningStatus !== "429")
+          throw error;
+        if (retriedQuickTunnel)
+          throw Error(
+            `${error.message} Có thể dùng npm.cmd run demo:devtunnel sau khi cài và đăng nhập Microsoft Dev Tunnels, hoặc chạy npm.cmd run demo:local.`,
+            { cause: error },
+          );
+        retriedQuickTunnel = true;
+        item.expectedStop = true;
+        item.error = null;
+        item.stream.end();
+        console.warn(`${error.message} Chờ 30 giây rồi thử lại một lần.`);
+        const retryAt = Date.now() + 30000;
+        await until(() => Date.now() >= retryAt, `${name} tunnel retry`, 32000);
+      }
+    }
+  }
+  async function openDevTunnel(ports) {
+    const item = launch("tunnel-devtunnel", devtunnel, [
+      "host",
+      ...Object.values(ports).flatMap((port) => ["-p", String(port)]),
+      "--allow-anonymous",
     ]);
-    return until(
-      () =>
-        item.output.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/)?.[0],
-      `${name} tunnel`,
-      90000,
-    );
+    try {
+      return await until(
+        () => {
+          const output = item.output.replace(/\x1b\[[0-9;]*m/g, "");
+          const publicUrls = new Map();
+          for (const [url, port] of output.matchAll(
+            /https:\/\/[a-z0-9-]+-(\d+)(?:\.[a-z0-9-]+)*\.devtunnels\.ms(?=\/|\s|,|$)/gi,
+          )) {
+            publicUrls.set(Number(port), url);
+          }
+          if (Object.values(ports).some((port) => !publicUrls.has(port))) return;
+          return Object.fromEntries(
+            Object.entries(ports).map(([name, port]) => [
+              name,
+              publicUrls.get(port),
+            ]),
+          );
+        },
+        "Microsoft Dev Tunnels URLs",
+        90000,
+      );
+    } catch (error) {
+      throw Error(
+        `${error.message}. Xem chi tiết CLI trong ${join(directory, "tunnel-devtunnel.log")}.`,
+        { cause: error },
+      );
+    }
   }
   async function probe(name, commandArgs, env) {
     const item = launch(name, process.execPath, commandArgs, env, false);
@@ -440,6 +530,12 @@ async function main() {
       web: `http://127.0.0.1:${webPort}`,
     };
     report.local = local;
+    // Listen before provisioning so tunnel providers can detect the protocol.
+    server = createServer((request, response) => void serve(request, response));
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(webPort, "127.0.0.1", resolve);
+    });
     const env = {
       NODE_ENV: "production",
       DS01_BIND_HOST: "127.0.0.1",
@@ -478,16 +574,21 @@ async function main() {
       healthy(`${local.backup}/health`),
     ]);
     let urls = local;
-    if (publicMode) {
+    if (devTunnelMode) {
+      console.log("Opening Microsoft Dev Tunnels...");
+      urls = await openDevTunnel({
+        signal: signalPort,
+        relay: relayPort,
+        backup: backupPort,
+        web: webPort,
+      });
+    } else if (quickTunnelMode) {
       console.log("Opening HTTPS tunnels...");
       const config = join(directory, "cloudflared.yml");
       await writeFile(config, "{}\n");
-      const [signal, relay, backup, web] = await Promise.all(
-        ["signal", "relay", "backup", "web"].map((name) =>
-          tunnel(name, local[name], config),
-        ),
-      );
-      urls = { signal, relay, backup, web };
+      urls = { ...local };
+      for (const name of ["signal", "relay", "backup", "web"])
+        urls[name] = await tunnel(name, local[name], config);
     }
     for (const item of [initialRelay, initialBackup]) {
       item.expectedStop = true;
@@ -530,8 +631,9 @@ async function main() {
       processes: children
         .filter(
           (item) =>
-            ["signaling", "relay", "backup"].includes(item.name) ||
-            item.name.startsWith("tunnel-"),
+            !item.expectedStop &&
+            (["signaling", "relay", "backup"].includes(item.name) ||
+              item.name.startsWith("tunnel-")),
         )
         .map((item) => ({
           name: item.name,
@@ -565,13 +667,6 @@ async function main() {
       envDir: false,
       logLevel: "silent",
       build: { outDir: webRoot, emptyOutDir: false },
-    });
-    server = createServer((request, response) => {
-      void serve(request, response);
-    });
-    await new Promise((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(webPort, "127.0.0.1", resolve);
     });
     await Promise.all([
       healthy(`${urls.signal}/health`),

@@ -81,6 +81,8 @@ export function MessageList({
     rows: StoredMessage[];
     key: string;
   }[] = [];
+
+  // dùng danh sách visible để hiển thị tin nhắn
   for (const row of p.visible) {
     const key = `${row.message.senderId}:${row.message.messageId}`;
     const prior = bubbles.find((bubble) => bubble.key === key);
@@ -101,19 +103,14 @@ export function MessageList({
       {timeline.map((entry) => {
         if (entry.type === "call")
           return (
-            <CallHistoryEntry
-              key={"call-" + entry.call.id}
-              call={entry.call}
-            />
+            <CallHistoryEntry key={"call-" + entry.call.id} call={entry.call} />
           );
         const { rows, key } = entry.bubble,
           index = bubbles.indexOf(entry.bubble);
         const row = rows[0],
           m = row.message,
           mine = m.senderId === p.peerId,
-          delivered = rows.filter(
-            (row) => row.status === "delivered",
-          ).length,
+          delivered = rows.filter((row) => row.status === "delivered").length,
           failed = rows.filter((row) => row.status === "failed");
         const state = !mine
           ? row.status
@@ -149,9 +146,7 @@ export function MessageList({
               {!mine && <Avatar name={p.nameOf(m.senderId)} />}
               <div className="message-stack">
                 {!mine && p.groupTarget && (
-                  <span className="sender-name">
-                    {p.nameOf(m.senderId)}
-                  </span>
+                  <span className="sender-name">{p.nameOf(m.senderId)}</span>
                 )}
                 <div className="bubble">
                   {m.body && <p>{m.body}</p>}
@@ -205,15 +200,13 @@ export function MessageList({
                     <div className="message-details">
                       <span>ID: {m.messageId}</span>
                       <span>
-                        Sequence: {m.sequence} · Session:{" "}
-                        {m.sessionId}
+                        Sequence: {m.sequence} · Session: {m.sessionId}
                       </span>
                       <span>Lamport: {m.logicalTime ?? "—"}</span>
                       {rows.map((item) => (
                         <span key={item.message.receiverId}>
-                          {item.message.receiverId}:{" "}
-                          {statusLabel[item.status]} ·{" "}
-                          {routeLabel(item)}
+                          {item.message.receiverId}: {statusLabel[item.status]}{" "}
+                          · {routeLabel(item)}
                         </span>
                       ))}
                     </div>
@@ -224,9 +217,7 @@ export function MessageList({
                     className="retry-link"
                     disabled={p.sending}
                     onClick={() =>
-                      void Promise.all(
-                        failed.map((item) => p.retry(item)),
-                      )
+                      void Promise.all(failed.map((item) => p.retry(item)))
                     }
                   >
                     <Icon name="refresh" size={13} /> Thử gửi lại
